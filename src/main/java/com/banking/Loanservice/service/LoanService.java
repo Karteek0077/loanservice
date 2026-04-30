@@ -9,8 +9,12 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestTemplate;
 
+import com.banking.Loanservice.dto.AccountResponse;
 import com.banking.Loanservice.dto.LoanDTO;
 import com.banking.Loanservice.entity.Loan;
+import com.banking.Loanservice.exception.AccountNotFoundException;
+import com.banking.Loanservice.exception.LoanNotEligibleException;
+import com.banking.Loanservice.exception.LoanNotFoundException;
 import com.banking.Loanservice.repository.LoanRepository;
 
 @Service
@@ -27,8 +31,25 @@ public class LoanService {
 	
 	public LoanDTO applyLoan(LoanDTO dto) {
 		
+		try {	
 		restTemplate.getForObject(Account_service_url+dto.getAccountNumber(), Object.class);
-		
+		}catch (Exception e) {
+			throw new AccountNotFoundException("Account not found with number : "+dto.getAccountNumber());
+		}
+		try {
+			String accountUrl=Account_service_url+dto.getAccountNumber();
+			AccountResponse accountResponse=restTemplate.getForObject(accountUrl, AccountResponse.class);
+			
+			double minimumbalance=dto.getLoanAmout()*0.10;
+			if(accountResponse.getBalance()<minimumbalance) {
+				throw new LoanNotEligibleException("Not eligible for applying loan. Minimum balance required: "+minimumbalance+" Availble balance: "+accountResponse.getBalance());
+			}
+		}catch (LoanNotEligibleException  e) {
+			throw e;
+		}
+		catch(Exception ex) {
+			throw new AccountNotFoundException("Error checking balance :"+ex.getMessage()); 
+		}
 		Loan loan =new Loan();
 
 		loan.setAccountNumber(dto.getAccountNumber());
@@ -59,9 +80,13 @@ public class LoanService {
 
 	public List<LoanDTO> getLoanByAccount(String accountNumber) {
 
-		return repository.findByAccountNumber(accountNumber).stream()
+		List<LoanDTO> loans= repository.findByAccountNumber(accountNumber).stream()
 				.map(loan->mapToDTO(loan))
 				.collect(Collectors.toList());
+		if(loans.isEmpty()) {
+			throw new LoanNotFoundException("loan not found for accountNumber :"+ accountNumber);
+		}
+		return loans;
 	}
 
 	private LoanDTO mapToDTO(Loan loan) {
